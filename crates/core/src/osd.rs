@@ -486,7 +486,9 @@ fn rounded_rect(x: f32, y: f32, w: f32, h: f32, radius: f32) -> Path {
 
 /// Top of the display's image, shadow included, in an area from `top` to
 /// `bottom` where the panel stays `margins` (top, bottom) away from the edge.
-/// The margins are in logical pixels; the rest is in the area's unit.
+/// `margins` are in logical pixels; `top`, `bottom`, `height` and the result
+/// are in the area's unit, `scale` of which make one logical pixel: the
+/// monitor scale for screen pixels, 1 for egui points.
 pub fn image_top(position: OsdPosition, top: f32, bottom: f32, height: f32, margins: (f32, f32), scale: f32) -> f32 {
     // The panel, not its shadow, keeps the margin.
     let shadow = SHADOW_MARGIN * scale;

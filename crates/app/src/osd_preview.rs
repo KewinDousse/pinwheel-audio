@@ -65,32 +65,15 @@ impl Preview {
     /// `volume` is the default output's, when it could be read.
     pub fn show(&mut self, ui: &mut egui::Ui, settings: &OsdSettings, lang: Lang, volume: Option<VolumeState>) {
         let (strip, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), HEIGHT), egui::Sense::hover());
-        let backdrop = self.backdrop.get_or_insert_with(|| {
-            let pixels = BACKDROP.iter().flat_map(|c| [*c, *c]).collect();
-            let image = ColorImage::new([2, 2], pixels);
-            ui.ctx()
-                .load_texture("osd-preview-backdrop", image, TextureOptions::LINEAR)
-        });
         // Samples the middle of the edge texels, so the gradient spans the strip.
         let uv = egui::Rect::from_min_max(egui::pos2(0.25, 0.25), egui::pos2(0.75, 0.75));
-        egui::Image::new((backdrop.id(), strip.size()))
+        egui::Image::new((self.backdrop(ui.ctx()).id(), strip.size()))
             .uv(uv)
             .corner_radius(RADIUS)
             .paint_at(ui, strip);
 
         let hold = Duration::from_millis(u64::from(settings.duration_ms));
-        let share = match self.replay.and_then(|start| replay(start.elapsed(), hold)) {
-            Some((share, steady)) => {
-                ui.ctx().request_repaint_after(steady);
-                share
-            }
-            None => {
-                self.replay = None;
-                1.0
-            }
-        };
-        let alpha = f32::from(settings.opacity) / 100.0 * share;
-
+        let alpha = f32::from(settings.opacity) / 100.0 * self.replay_share(ui.ctx(), hold);
         let scale = ui.ctx().pixels_per_point();
         let key = Key {
             style: settings.style,
@@ -98,24 +81,10 @@ impl Preview {
             scale,
             volume: volume.unwrap_or(SAMPLE),
         };
-        let panel = match &self.panel {
-            Some((k, texture)) if *k == key => texture,
-            _ => {
-                let look = Look {
-                    style: key.style,
-                    scale: key.scale,
-                    accent: self.accent,
-                    lang: key.lang,
-                };
-                let pixmap = render(&Content::Volume(key.volume), look, &self.fonts);
-                let size = [pixmap.width() as usize, pixmap.height() as usize];
-                let image = ColorImage::from_rgba_premultiplied(size, pixmap.data());
-                let texture = ui.ctx().load_texture("osd-preview", image, TextureOptions::NEAREST);
-                &self.panel.insert((key, texture)).1
-            }
-        };
+        let panel = self.panel(ui.ctx(), key);
 
         let size = panel.size_vec2() / scale;
+        // In egui points, which are logical pixels.
         let margins = (EDGE_MARGIN, EDGE_MARGIN);
         let y = image_top(settings.position, strip.top(), strip.bottom(), size.y, margins, 1.0);
         // On whole pixels, so the image keeps the sharpness it was drawn with.
@@ -128,5 +97,46 @@ impl Preview {
             full,
             Color32::WHITE.gamma_multiply(alpha),
         );
+    }
+
+    fn backdrop(&mut self, ctx: &egui::Context) -> &TextureHandle {
+        self.backdrop.get_or_insert_with(|| {
+            let pixels = BACKDROP.iter().flat_map(|c| [*c, *c]).collect();
+            let image = ColorImage::new([2, 2], pixels);
+            ctx.load_texture("osd-preview-backdrop", image, TextureOptions::LINEAR)
+        })
+    }
+
+    /// The share of the opacity a replay leaves now, with a repaint asked
+    /// for when it next changes.
+    fn replay_share(&mut self, ctx: &egui::Context, hold: Duration) -> f32 {
+        match self.replay.and_then(|start| replay(start.elapsed(), hold)) {
+            Some((share, steady)) => {
+                ctx.request_repaint_after(steady);
+                share
+            }
+            None => {
+                self.replay = None;
+                1.0
+            }
+        }
+    }
+
+    /// The panel's texture, drawn again only when `key` changes.
+    fn panel(&mut self, ctx: &egui::Context, key: Key) -> &TextureHandle {
+        if self.panel.as_ref().is_none_or(|(k, _)| *k != key) {
+            let look = Look {
+                style: key.style,
+                scale: key.scale,
+                accent: self.accent,
+                lang: key.lang,
+            };
+            let pixmap = render(&Content::Volume(key.volume), look, &self.fonts);
+            let size = [pixmap.width() as usize, pixmap.height() as usize];
+            let image = ColorImage::from_rgba_premultiplied(size, pixmap.data());
+            let texture = ctx.load_texture("osd-preview", image, TextureOptions::NEAREST);
+            self.panel = Some((key, texture));
+        }
+        &self.panel.as_ref().expect("set above").1
     }
 }

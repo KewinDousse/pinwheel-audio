@@ -104,8 +104,16 @@ function ClickOn($name) {
   $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
   Write-Host "      click '$name' at $x,$y"
   [U]::Click($x, $y)
-  # Long enough for an opened card to finish scrolling into view.
-  Start-Sleep -Milliseconds 1500
+  Start-Sleep -Milliseconds 700
+  # An opened card taller than the window scrolls into view: wait until
+  # what was clicked stops moving.
+  $top = $null
+  for ($i = 0; $i -lt 20; $i++) {
+    $el = Find $name
+    if (-not $el -or $el.Current.BoundingRectangle.Top -eq $top) { break }
+    $top = $el.Current.BoundingRectangle.Top
+    Start-Sleep -Milliseconds 150
+  }
   $true
 }
 function ClickAway($when) {
@@ -292,6 +300,14 @@ Check 'the window opens where it was closed' $same $moved
 if (ClickOn 'Test output') { Shot 'dark-output-open' }
 if (ClickOn '+ scroll changes the volume') { Shot 'dark-wheel-open' }
 if (ClickOn 'On-screen display') { Shot 'dark-display-open' }
+# The display turned off, written as SetFineStep does: the preview dims.
+$s = Saved
+if (-not $s.osd) { $s | Add-Member -NotePropertyName osd -NotePropertyValue ([pscustomobject]@{}) -Force }
+$s.osd | Add-Member -NotePropertyName enabled -NotePropertyValue $false -Force
+$s | ConvertTo-Json -Depth 10 | Set-Content "$settingsFile.e2e.tmp"
+Move-Item -Force "$settingsFile.e2e.tmp" $settingsFile
+Start-Sleep 2
+Shot 'dark-display-off'
 
 Check 'opening time logged' (LogHas 'settings window shown')
 if (Test-Path $log) {
