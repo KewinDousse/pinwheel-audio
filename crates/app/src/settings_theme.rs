@@ -238,7 +238,8 @@ pub enum Leading<'a> {
 }
 
 impl Leading<'_> {
-    fn show(&self, ui: &mut egui::Ui, palette: &Palette) {
+    /// `background` is the header's fill, which the badge's ring takes.
+    fn show(&self, ui: &mut egui::Ui, palette: &Palette, background: Color32) {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ICON_SIZE, ICON_SIZE), egui::Sense::hover());
         // With the item spacing, 16 px between the icon and the title.
         ui.add_space(16.0 - ui.spacing().item_spacing.x);
@@ -252,8 +253,8 @@ impl Leading<'_> {
             Self::Badged(icon) => {
                 glyph(icon, ICON_SIZE, rect.center(), palette.accent);
                 let center = rect.right_bottom() - egui::vec2(1.0, 2.0);
-                // A ring in the card colour sets the badge apart from the icon.
-                painter.circle_filled(center, 7.0, palette.card);
+                // A ring in the header's colour sets the badge apart from the icon.
+                painter.circle_filled(center, 7.0, background);
                 glyph(Icon::CheckBadge, 12.0, center, palette.accent);
             }
             Self::Image(texture) => {
@@ -342,7 +343,8 @@ pub fn fold_header<R>(
     let size = egui::vec2(ui.available_width(), height);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, ui.is_enabled(), name));
-    if response.hovered() && ui.is_enabled() {
+    let hovered = response.hovered() && ui.is_enabled();
+    if hovered {
         let bottom = if open { 0 } else { CARD_RADIUS };
         let radius = CornerRadius {
             nw: CARD_RADIUS,
@@ -367,7 +369,7 @@ pub fn fold_header<R>(
         .show(
             &mut content,
             |ui| {
-                leading.show(ui, palette);
+                leading.show(ui, palette, if hovered { palette.card_hover } else { palette.card });
                 title(ui);
             },
             |ui| {
