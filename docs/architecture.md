@@ -89,6 +89,8 @@ The window opens where it was closed, with the same size (`crates/app/src/window
 
 `crates/app/src/settings_theme.rs` follows the Windows 11 Settings app: Segoe UI Variable (Segoe UI before Windows 11) read from the Windows fonts, controls on the right, on/off switches, the shortcut's keys drawn as keycaps, and the accent colour of Windows (`AccentLight2` in the dark theme, `AccentDark1` in the light one). Both themes are set, and egui follows the one of Windows.
 
+The icon at the left of each card comes from Segoe Fluent Icons, or Segoe MDL2 Assets on Windows 10, which share their code points. An output's icon follows its endpoint's form factor (`PKEY_AudioEndpoint_FormFactor`), read with its name: speakers, headphones, headset, or a screen for HDMI and DisplayPort. Any other form factor shows speakers.
+
 ## Settings window layout
 
 The window shows little at once, so that it reads at a glance:

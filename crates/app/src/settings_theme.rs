@@ -13,6 +13,9 @@ use std::sync::Arc;
 
 /// Family of titles and output names.
 const SEMIBOLD: &str = "semibold";
+/// Family of the Windows icon font.
+const ICONS: &str = "icons";
+const ICON_SIZE: f32 = 20.0;
 const CARD_RADIUS: u8 = 6;
 const CONTROL_RADIUS: u8 = 4;
 /// Height of a [`fold_header`] holding one line, keycaps included.
@@ -158,8 +161,8 @@ impl Themes {
     }
 }
 
-/// Segoe UI Variable on Windows 11, Segoe UI before it; egui's own fonts
-/// stay as fallbacks.
+/// Segoe UI Variable on Windows 11, Segoe UI before it, and the icon font
+/// of each; egui's own fonts stay as fallbacks.
 fn fonts() -> FontDefinitions {
     let dir = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into())).join("Fonts");
     let read = |name: &str| std::fs::read(dir.join(name)).ok();
@@ -194,12 +197,75 @@ fn fonts() -> FontDefinitions {
     if semibold_chain == fallbacks {
         semibold_chain = regular_chain.clone();
     }
+    let icons = read("SegoeIcons.ttf").or_else(|| read("segmdl2.ttf"));
+    let icons_chain = family("segoe-icons", icons.map(FontData::from_owned));
     fonts.families.insert(FontFamily::Proportional, regular_chain);
     fonts.families.insert(FontFamily::Name(SEMIBOLD.into()), semibold_chain);
+    fonts.families.insert(FontFamily::Name(ICONS.into()), icons_chain);
     fonts
 }
 
-/// The window's one heading, above the outputs.
+/// A glyph of Segoe Fluent Icons, at the same code point in Segoe MDL2
+/// Assets on Windows 10.
+#[derive(Clone, Copy)]
+pub enum Icon {
+    Add = 0xECC8,
+    Next = 0xE893,
+    Mouse = 0xE962,
+    Monitor = 0xE7F4,
+    Settings = 0xE713,
+    Speakers = 0xE767,
+    Headphones = 0xE7F6,
+    Headset = 0xE95B,
+    /// A screen with a speaker, for a TV or a monitor playing the sound.
+    Display = 0xE7F3,
+    CheckBadge = 0xEC61,
+    Info = 0xE946,
+}
+
+impl Icon {
+    fn glyph(self) -> char {
+        char::from_u32(self as u32).unwrap_or(' ')
+    }
+}
+
+/// The icon at the left of a [`fold_header`]'s title, in `color`. `badge`
+/// adds a check in the accent colour at its bottom right corner.
+pub fn header_icon(ui: &mut egui::Ui, palette: &Palette, icon: Icon, color: Color32, badge: bool) {
+    let rect = header_icon_rect(ui);
+    let painter = ui.painter();
+    let font = FontId::new(ICON_SIZE, FontFamily::Name(ICONS.into()));
+    painter.text(rect.center(), egui::Align2::CENTER_CENTER, icon.glyph(), font, color);
+    if badge {
+        let center = rect.right_bottom() - egui::vec2(1.0, 2.0);
+        // A ring in the card colour sets the badge apart from the icon.
+        painter.circle_filled(center, 7.0, palette.card);
+        let font = FontId::new(12.0, FontFamily::Name(ICONS.into()));
+        painter.text(
+            center,
+            egui::Align2::CENTER_CENTER,
+            Icon::CheckBadge.glyph(),
+            font,
+            palette.accent,
+        );
+    }
+}
+
+/// An image at the left of a [`fold_header`]'s title, such as the logo.
+pub fn header_image(ui: &mut egui::Ui, texture: &egui::TextureHandle) {
+    let rect = header_icon_rect(ui);
+    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
+}
+
+fn header_icon_rect(ui: &mut egui::Ui) -> egui::Rect {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ICON_SIZE, ICON_SIZE), egui::Sense::hover());
+    // With the item spacing, 16 px between the icon and the title.
+    ui.add_space(16.0 - ui.spacing().item_spacing.x);
+    rect
+}
+
+/// The title above a group of cards.
 pub fn heading(ui: &mut egui::Ui, title: &str) {
     ui.add_space(12.0);
     ui.label(RichText::new(title).text_style(TextStyle::Heading));

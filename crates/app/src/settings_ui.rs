@@ -8,11 +8,11 @@
 use crate::audio::Audio;
 use crate::ipc::{self, InstanceLock, WM_PREVIEW_OSD, WM_RELOAD, wide};
 use crate::keys::{self, Capture, Captured};
-use crate::settings_theme::{self as theme, Palette, Themes};
+use crate::settings_theme::{self as theme, Icon, Palette, Themes};
 use crate::startup::{self, StartupState};
 use crate::{icon, language, paths, shell, window_place};
 use eframe::egui::{self, Margin, RichText};
-use pinwheel_core::devices::{DeviceInfo, Resolution, resolve};
+use pinwheel_core::devices::{DeviceInfo, OutputKind, Resolution, resolve};
 use pinwheel_core::hotkey::Hotkey;
 use pinwheel_core::i18n::{Lang, Texts};
 use pinwheel_core::settings::{
@@ -107,6 +107,18 @@ fn window_icon() -> Option<egui::IconData> {
     })
 }
 
+/// The smallest image of the icon that stays sharp as a header icon at
+/// `pixels_per_point`.
+fn logo_texture(ctx: &egui::Context, pixels_per_point: f32) -> Option<egui::TextureHandle> {
+    let wanted = (20.0 * pixels_per_point).ceil() as u32;
+    let mut images = icon::images();
+    images.sort_by_key(tiny_skia::Pixmap::width);
+    let pixmap = images.iter().find(|p| p.width() >= wanted).or(images.last())?;
+    let size = [pixmap.width() as usize, pixmap.height() as usize];
+    let image = egui::ColorImage::from_rgba_premultiplied(size, pixmap.data());
+    Some(ctx.load_texture("logo", image, egui::TextureOptions::LINEAR))
+}
+
 struct SettingsApp {
     path: PathBuf,
     settings: Settings,
@@ -137,6 +149,8 @@ struct SettingsApp {
     /// The time the window took to show is logged once.
     shown_logged: bool,
     themes: Themes,
+    /// The logo of the About card, with the scale it was picked for.
+    logo: Option<(f32, egui::TextureHandle)>,
 }
 
 /// Shortcut being captured.
@@ -192,6 +206,7 @@ impl SettingsApp {
             place: None,
             shown_logged: false,
             themes: Themes::new(),
+            logo: None,
         }
     }
 
@@ -201,6 +216,15 @@ impl SettingsApp {
 
     fn texts(&self) -> &'static Texts {
         self.lang().texts()
+    }
+
+    /// Picked again when the window moves to a screen of another scale.
+    fn logo(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
+        let scale = ctx.pixels_per_point();
+        if self.logo.as_ref().is_none_or(|(picked_for, _)| *picked_for != scale) {
+            self.logo = logo_texture(ctx, scale).map(|texture| (scale, texture));
+        }
+        self.logo.as_ref().map(|(_, texture)| texture.clone())
     }
 
     fn start_capture(&mut self, target: CaptureTarget, ctx: &egui::Context) {
@@ -375,6 +399,7 @@ impl SettingsApp {
             let duplicate_of = duplicate_hotkey(&self.settings.outputs, index).map(|o| o.name.clone());
             let refused = self.status.hotkey_errors.contains_key(&self.settings.outputs[index].id);
             let state = device_state(&self.settings.outputs[index], &self.devices, self.default_id.as_deref());
+            let icon = output_icon(output_kind(&self.settings.outputs[index], &self.devices));
             let output = &mut self.settings.outputs[index];
             let open = self.open.as_ref() == Some(&Fold::Output(output.id.clone()));
             let captured = capturing
@@ -390,6 +415,14 @@ impl SettingsApp {
                         &output.name,
                         theme::HEADER_TWO_LINES,
                         |ui| {
+                            let color = if state.is_default() {
+                                palette.accent
+                            } else if state.connected() {
+                                palette.text
+                            } else {
+                                palette.secondary
+                            };
+                            theme::header_icon(ui, palette, icon, color, state.is_default());
                             ui.vertical(|ui| {
                                 let name = RichText::new(&output.name);
                                 ui.label(if state.connected() {
@@ -498,7 +531,8 @@ impl SettingsApp {
                     t.add_output,
                     theme::HEADER_ONE_LINE,
                     |ui| {
-                        ui.label(RichText::new(format!("+  {}", t.add_output)).color(palette.accent));
+                        theme::header_icon(ui, palette, Icon::Add, palette.accent, false);
+                        ui.label(RichText::new(t.add_output).color(palette.accent));
                     },
                     |_| {},
                 );
@@ -557,6 +591,7 @@ impl SettingsApp {
                     t.next_output_heading,
                     theme::HEADER_ONE_LINE,
                     |ui| {
+                        theme::header_icon(ui, palette, Icon::Next, palette.text, false);
                         ui.label(t.next_output_heading);
                     },
                     |ui| {
@@ -615,6 +650,7 @@ impl SettingsApp {
                     &format!("Win {}", t.wheel_heading),
                     theme::HEADER_ONE_LINE,
                     |ui| {
+                        theme::header_icon(ui, palette, Icon::Mouse, palette.text, false);
                         ui.spacing_mut().item_spacing.x = 4.0;
                         theme::keycap(ui, palette, "Win");
                         ui.label(t.wheel_heading);
@@ -658,6 +694,7 @@ impl SettingsApp {
                     t.display_heading,
                     theme::HEADER_ONE_LINE,
                     |ui| {
+                        theme::header_icon(ui, palette, Icon::Monitor, palette.text, false);
                         ui.label(t.display_heading);
                     },
                     |ui| {
@@ -724,6 +761,7 @@ impl SettingsApp {
                     t.general_heading,
                     theme::HEADER_ONE_LINE,
                     |ui| {
+                        theme::header_icon(ui, palette, Icon::Settings, palette.text, false);
                         ui.label(t.general_heading);
                     },
                     |_| {},
@@ -764,6 +802,7 @@ impl SettingsApp {
 
     fn about_section(&mut self, ui: &mut egui::Ui) {
         let t = self.texts();
+        let logo = self.logo(ui.ctx());
         let palette = self.themes.palette(ui);
         let open = self.open == Some(Fold::About);
         let check_updates = &mut self.settings.check_updates;
@@ -775,9 +814,17 @@ impl SettingsApp {
                     palette,
                     open,
                     t.about_heading,
-                    theme::HEADER_ONE_LINE,
+                    theme::HEADER_TWO_LINES,
                     |ui| {
-                        ui.label(t.about_heading);
+                        match &logo {
+                            Some(logo) => theme::header_image(ui, logo),
+                            None => theme::header_icon(ui, palette, Icon::Info, palette.text, false),
+                        }
+                        ui.vertical(|ui| {
+                            ui.label(t.about_heading);
+                            let version = format!("{} {}", t.version, env!("CARGO_PKG_VERSION"));
+                            ui.label(theme::help(palette, &version));
+                        });
                     },
                     |_| {},
                 );
@@ -785,9 +832,6 @@ impl SettingsApp {
                     return;
                 }
                 let repository = env!("CARGO_PKG_REPOSITORY");
-                theme::fold_row(ui, palette, t.version, None, |ui| {
-                    ui.label(env!("CARGO_PKG_VERSION"));
-                });
                 let help = Some(theme::help(palette, t.check_updates_help));
                 theme::fold_row(ui, palette, t.check_updates, help, |ui| {
                     switch(ui, palette, check_updates, t.check_updates, t);
@@ -856,10 +900,10 @@ impl eframe::App for SettingsApp {
                     self.outputs_section(ui);
                     self.add_section(ui);
                     self.next_output_section(ui);
-                    ui.add_space(16.0);
+                    theme::heading(ui, self.texts().volume_section);
                     self.wheel_section(ui);
                     self.display_section(ui);
-                    ui.add_space(16.0);
+                    theme::heading(ui, self.texts().app_section);
                     self.general_section(ui);
                     self.about_section(ui);
                 });
@@ -916,6 +960,26 @@ fn device_state(output: &OutputBinding, devices: &[DeviceInfo], default_id: Opti
         },
         Resolution::Unavailable => DeviceState::Disconnected,
         Resolution::Unknown => DeviceState::NotFound,
+    }
+}
+
+/// The kind of a saved output, from its device even when unplugged.
+fn output_kind(output: &OutputBinding, devices: &[DeviceInfo]) -> OutputKind {
+    match resolve(&output.id, &output.name, devices) {
+        Resolution::Ready(device) | Resolution::Moved(device) => device.kind,
+        Resolution::Unavailable | Resolution::Unknown => devices
+            .iter()
+            .find(|d| d.id == output.id)
+            .map_or(OutputKind::Speakers, |d| d.kind),
+    }
+}
+
+fn output_icon(kind: OutputKind) -> Icon {
+    match kind {
+        OutputKind::Speakers => Icon::Speakers,
+        OutputKind::Headphones => Icon::Headphones,
+        OutputKind::Headset => Icon::Headset,
+        OutputKind::Display => Icon::Display,
     }
 }
 

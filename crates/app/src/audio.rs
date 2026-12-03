@@ -5,16 +5,17 @@
 //! the current default device again, so a device that disappeared, a resume
 //! from sleep or a restart of the audio service cannot leave a stale object.
 
-use pinwheel_core::devices::DeviceInfo;
+use pinwheel_core::devices::{DeviceInfo, OutputKind};
 use pinwheel_core::volume::{VolumeState, stepped_level};
 use policy::{CLSID_POLICY_CONFIG_CLIENT, IPolicyConfig};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_DISABLED, DEVICE_STATE_UNPLUGGED, ERole, IMMDevice,
-    IMMDeviceEnumerator, MMDeviceEnumerator, eCommunications, eConsole, eMultimedia, eRender,
+    IMMDeviceEnumerator, MMDeviceEnumerator, PKEY_AudioEndpoint_FormFactor, eCommunications, eConsole, eMultimedia,
+    eRender,
 };
-use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
+use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc, PropVariantToUInt32};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ};
 use windows::core::{HRESULT, PCWSTR, PWSTR, Result};
 
@@ -114,7 +115,8 @@ fn describe(device: &IMMDevice) -> Result<DeviceInfo> {
     let id = device_id(device)?;
     let active = unsafe { device.GetState() }? == DEVICE_STATE_ACTIVE;
     let name = friendly_name(device).unwrap_or_else(|_| id.clone());
-    Ok(DeviceInfo { id, name, active })
+    let kind = form_factor(device).map_or(OutputKind::Speakers, OutputKind::from_form_factor);
+    Ok(DeviceInfo { id, name, active, kind })
 }
 
 fn device_id(device: &IMMDevice) -> Result<String> {
@@ -128,6 +130,14 @@ fn friendly_name(device: &IMMDevice) -> Result<String> {
     let text = unsafe { PropVariantToStringAlloc(&value) }.and_then(take_string);
     let _ = unsafe { PropVariantClear(&mut value) };
     text
+}
+
+fn form_factor(device: &IMMDevice) -> Result<u32> {
+    let store = unsafe { device.OpenPropertyStore(STGM_READ) }?;
+    let mut value = unsafe { store.GetValue(&PKEY_AudioEndpoint_FormFactor) }?;
+    let number = unsafe { PropVariantToUInt32(&value) };
+    let _ = unsafe { PropVariantClear(&mut value) };
+    number
 }
 
 /// Copies a COM-allocated string and frees it.

@@ -11,6 +11,32 @@ pub struct DeviceInfo {
     pub name: String,
     /// Plugged in and enabled.
     pub active: bool,
+    /// What kind of device plays the sound.
+    pub kind: OutputKind,
+}
+
+/// The kind of device behind an output, which picks its icon.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OutputKind {
+    #[default]
+    Speakers,
+    Headphones,
+    Headset,
+    /// A screen or TV over HDMI or DisplayPort.
+    Display,
+}
+
+impl OutputKind {
+    /// From the endpoint's `EndpointFormFactor` value. Line outs, S/PDIF
+    /// and unknown form factors count as speakers.
+    pub fn from_form_factor(value: u32) -> Self {
+        match value {
+            3 => Self::Headphones,
+            5 | 6 => Self::Headset,
+            9 => Self::Display,
+            _ => Self::Speakers,
+        }
+    }
 }
 
 /// Where a saved output stands among the current devices.
@@ -77,7 +103,19 @@ mod tests {
             id: id.into(),
             name: name.into(),
             active,
+            kind: OutputKind::Speakers,
         }
+    }
+
+    #[test]
+    fn form_factor_picks_the_kind() {
+        assert_eq!(OutputKind::from_form_factor(1), OutputKind::Speakers);
+        assert_eq!(OutputKind::from_form_factor(3), OutputKind::Headphones);
+        assert_eq!(OutputKind::from_form_factor(5), OutputKind::Headset);
+        assert_eq!(OutputKind::from_form_factor(6), OutputKind::Headset);
+        assert_eq!(OutputKind::from_form_factor(9), OutputKind::Display);
+        assert_eq!(OutputKind::from_form_factor(8), OutputKind::Speakers);
+        assert_eq!(OutputKind::from_form_factor(10), OutputKind::Speakers);
     }
 
     #[test]
