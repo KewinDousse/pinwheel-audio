@@ -1,16 +1,17 @@
 //! The on-screen display window: a layered, click-through, topmost popup
 //! that never takes the focus and stays out of Alt+Tab.
 //!
-//! It shows for the duration set, then fades out over [`FADE`]. Each new
-//! content restarts the hold. The timers belong to the main window, which forwards
-//! `WM_TIMER` to [`Osd::on_timer`], so all state lives on the main thread.
+//! It shows for the duration set, then fades out over
+//! [`FADE`](pinwheel_core::osd::FADE). Each new content restarts the hold.
+//! The timers belong to the main window, which forwards `WM_TIMER` to
+//! [`Osd::on_timer`], so all state lives on the main thread.
 
 use crate::accent;
 use pinwheel_core::i18n::Lang;
-use pinwheel_core::osd::{Content, Fonts, Look, Rgb, SHADOW_MARGIN, render};
-use pinwheel_core::settings::{OsdPosition, OsdScreen, OsdSettings};
+use pinwheel_core::osd::{Content, Fonts, Look, Rgb, fade_out, image_top, render};
+use pinwheel_core::settings::{OsdScreen, OsdSettings};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tiny_skia::Pixmap;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -31,7 +32,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-pub const FADE: Duration = Duration::from_millis(300);
 const FADE_TICK_MS: u32 = 15;
 
 pub const TIMER_HOLD: usize = 10;
@@ -133,14 +133,16 @@ impl Osd {
         };
         let work = info.rcWork;
         let (width, height) = (pixmap.width() as i32, pixmap.height() as i32);
-        // The shadow may spill into the margin; the panel keeps its distance.
-        let shadow = (SHADOW_MARGIN * scale).round() as i32;
         let x = work.left + (work.right - work.left - width) / 2;
-        let y = match settings.position {
-            OsdPosition::Top => work.top + (EDGE_MARGIN_TOP * scale) as i32 - shadow,
-            OsdPosition::Center => work.top + (work.bottom - work.top - height) / 2,
-            OsdPosition::Bottom => work.bottom - height - (EDGE_MARGIN_BOTTOM * scale) as i32 + shadow,
-        };
+        let y = image_top(
+            settings.position,
+            work.top as f32,
+            work.bottom as f32,
+            height as f32,
+            (EDGE_MARGIN_TOP, EDGE_MARGIN_BOTTOM),
+            scale,
+        )
+        .round() as i32;
 
         let alpha = (f32::from(settings.opacity) * 2.55).round() as u8;
         let screen = unsafe { GetDC(None) };
@@ -192,13 +194,9 @@ impl Osd {
                 unsafe { SetTimer(Some(self.timer_owner), TIMER_FADE, FADE_TICK_MS, None) };
             }
             TIMER_FADE => {
-                let progress = self
-                    .fade_start
-                    .map_or(1.0, |start| start.elapsed().as_secs_f32() / FADE.as_secs_f32());
-                if progress >= 1.0 {
-                    self.hide();
-                } else {
-                    let alpha = (f32::from(self.alpha) * (1.0 - progress)) as u8;
+                let share = self.fade_start.and_then(|start| fade_out(start.elapsed()));
+                if let Some(share) = share {
+                    let alpha = (f32::from(self.alpha) * share) as u8;
                     // Without a source DC, only the opacity changes.
                     let _ = unsafe {
                         UpdateLayeredWindow(
@@ -213,6 +211,8 @@ impl Osd {
                             ULW_ALPHA,
                         )
                     };
+                } else {
+                    self.hide();
                 }
             }
             _ => return false,

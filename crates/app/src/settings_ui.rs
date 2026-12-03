@@ -268,7 +268,10 @@ impl SettingsApp {
         }
         if let Some(audio) = &self.audio {
             self.default_id = audio.default_output_id().ok();
-            self.volume = audio.volume().ok();
+            // Only the open display card shows it.
+            self.volume = (self.open == Some(Fold::Display))
+                .then(|| audio.volume().ok())
+                .flatten();
             match audio.outputs() {
                 Ok(devices) => self.devices = devices,
                 Err(e) => {
@@ -334,6 +337,10 @@ impl SettingsApp {
         } else {
             Some(fold)
         };
+        if self.open == Some(Fold::Display) {
+            // The volume is read only while the card is open: read it now.
+            self.last_refresh = None;
+        }
     }
 
     fn banners(&mut self, ui: &mut egui::Ui) {
@@ -673,7 +680,9 @@ impl SettingsApp {
                 if !open {
                     return;
                 }
-                let preview = self.preview.get_or_insert_with(Preview::new);
+                let preview = self
+                    .preview
+                    .get_or_insert_with(|| Preview::new(self.themes.display_accent()));
                 ui.add_enabled_ui(osd.enabled, |ui| {
                     theme::fold_body(ui, palette, |ui| preview.show(ui, osd, lang, volume));
                 });

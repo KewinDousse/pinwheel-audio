@@ -4,11 +4,11 @@
 //! window's scale, so it has its real size. The strip is smaller than a
 //! screen: top, centre and bottom only show the side the panel goes to.
 
-use crate::{accent, osd};
+use crate::osd;
 use eframe::egui::{self, Color32, ColorImage, TextureHandle, TextureOptions};
 use pinwheel_core::i18n::Lang;
-use pinwheel_core::osd::{Content, Fonts, Look, Rgb, SHADOW_MARGIN, render};
-use pinwheel_core::settings::{OsdPosition, OsdSettings, OsdStyle};
+use pinwheel_core::osd::{Content, Fonts, Look, Rgb, image_top, render, replay};
+use pinwheel_core::settings::{OsdSettings, OsdStyle};
 use pinwheel_core::volume::VolumeState;
 use std::time::{Duration, Instant};
 
@@ -16,8 +16,6 @@ const HEIGHT: f32 = 200.0;
 const RADIUS: u8 = 4;
 /// Distance from the top or bottom of the strip to the panel.
 const EDGE_MARGIN: f32 = 20.0;
-/// Hidden time between the fade out and the fade in of a replay.
-const HIDDEN: Duration = Duration::from_millis(400);
 /// Shown when the default output's volume cannot be read.
 const SAMPLE: VolumeState = VolumeState {
     level: 0.4,
@@ -28,7 +26,6 @@ const BACKDROP: [Color32; 2] = [Color32::from_rgb(0x1F, 0x3E, 0x63), Color32::fr
 
 pub struct Preview {
     fonts: Fonts,
-    /// The shade the display uses, read with the window's palettes.
     accent: Rgb,
     backdrop: Option<TextureHandle>,
     panel: Option<(Key, TextureHandle)>,
@@ -48,10 +45,10 @@ struct Key {
 
 impl Preview {
     /// Reads the system fonts, so it is built when the card first opens.
-    pub fn new() -> Self {
+    pub fn new(accent: Rgb) -> Self {
         Self {
             fonts: osd::system_fonts(),
-            accent: accent::on_dark(),
+            accent,
             backdrop: None,
             panel: None,
             replay: None,
@@ -79,10 +76,19 @@ impl Preview {
             .corner_radius(RADIUS)
             .paint_at(ui, strip);
 
-        let alpha = f32::from(settings.opacity) / 100.0 * self.replay_alpha(settings.duration_ms);
-        if self.replay.is_some() {
-            ui.ctx().request_repaint();
-        }
+        let hold = Duration::from_millis(u64::from(settings.duration_ms));
+        let share = match self.replay.and_then(|start| replay(start.elapsed(), hold)) {
+            Some((share, steady)) => {
+                ui.ctx().request_repaint_after(steady);
+                share
+            }
+            None => {
+                self.replay = None;
+                1.0
+            }
+        };
+        let alpha = f32::from(settings.opacity) / 100.0 * share;
+
         let scale = ui.ctx().pixels_per_point();
         let key = Key {
             style: settings.style,
@@ -94,10 +100,10 @@ impl Preview {
             Some((k, texture)) if *k == key => texture,
             _ => {
                 let look = Look {
-                    style: settings.style,
-                    scale,
+                    style: key.style,
+                    scale: key.scale,
                     accent: self.accent,
-                    lang,
+                    lang: key.lang,
                 };
                 let pixmap = render(&Content::Volume(key.volume), look, &self.fonts);
                 let size = [pixmap.width() as usize, pixmap.height() as usize];
@@ -108,40 +114,17 @@ impl Preview {
         };
 
         let size = panel.size_vec2() / scale;
-        let y = match settings.position {
-            OsdPosition::Top => strip.top() + EDGE_MARGIN - SHADOW_MARGIN,
-            OsdPosition::Center => strip.center().y - size.y / 2.0,
-            OsdPosition::Bottom => strip.bottom() - EDGE_MARGIN + SHADOW_MARGIN - size.y,
-        };
+        let margins = (EDGE_MARGIN, EDGE_MARGIN);
+        let y = image_top(settings.position, strip.top(), strip.bottom(), size.y, margins, 1.0);
         // On whole pixels, so the image keeps the sharpness it was drawn with.
         let snap = |v: f32| (v * scale).round() / scale;
         let min = egui::pos2(snap(strip.center().x - size.x / 2.0), snap(y));
-        let mut clipped = ui.new_child(egui::UiBuilder::new().max_rect(strip));
-        clipped.set_clip_rect(strip.intersect(ui.clip_rect()));
-        egui::Image::new((panel.id(), size))
-            .tint(Color32::WHITE.gamma_multiply(alpha))
-            .paint_at(&clipped, egui::Rect::from_min_size(min, size));
-    }
-
-    /// The share of the opacity left at this point of a replay.
-    fn replay_alpha(&mut self, duration_ms: u32) -> f32 {
-        let Some(start) = self.replay else { return 1.0 };
-        let elapsed = start.elapsed().as_secs_f32();
-        let hold = Duration::from_millis(u64::from(duration_ms)).as_secs_f32();
-        let fade = osd::FADE.as_secs_f32();
-        let hidden = HIDDEN.as_secs_f32();
-        let t = elapsed - hold;
-        if t < 0.0 {
-            1.0
-        } else if t < fade {
-            1.0 - t / fade
-        } else if t < fade + hidden {
-            0.0
-        } else if t < 2.0 * fade + hidden {
-            (t - fade - hidden) / fade
-        } else {
-            self.replay = None;
-            1.0
-        }
+        let full = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+        ui.painter_at(strip).image(
+            panel.id(),
+            egui::Rect::from_min_size(min, size),
+            full,
+            Color32::WHITE.gamma_multiply(alpha),
+        );
     }
 }

@@ -6,10 +6,11 @@
 //! gauge in the system accent colour.
 
 use crate::i18n::{Lang, Texts};
-use crate::settings::OsdStyle;
+use crate::settings::{OsdPosition, OsdStyle};
 use crate::volume::VolumeState;
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
 use std::path::PathBuf;
+use std::time::Duration;
 use tiny_skia::{
     Color, FillRule, FilterQuality, LineCap, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform,
 };
@@ -51,6 +52,11 @@ const MUTED_ALPHA: u8 = 100;
 const TEXT: Rgba = [255, 255, 255, 255];
 
 const TEXT_MAX_WIDTH: f32 = 480.0;
+
+/// How long the display takes to fade out once its duration is over.
+pub const FADE: Duration = Duration::from_millis(300);
+/// Hidden time between the fade out and the fade in of a replay.
+const REPLAY_HIDDEN: Duration = Duration::from_millis(400);
 
 /// Fonts for the text. Without them, the display still shows its shapes.
 pub struct Fonts {
@@ -478,6 +484,43 @@ fn rounded_rect(x: f32, y: f32, w: f32, h: f32, radius: f32) -> Path {
     pb.finish().expect("valid rectangle")
 }
 
+/// Top of the display's image, shadow included, in an area from `top` to
+/// `bottom` where the panel stays `margins` (top, bottom) away from the edge.
+/// The margins are in logical pixels; the rest is in the area's unit.
+pub fn image_top(position: OsdPosition, top: f32, bottom: f32, height: f32, margins: (f32, f32), scale: f32) -> f32 {
+    // The panel, not its shadow, keeps the margin.
+    let shadow = SHADOW_MARGIN * scale;
+    match position {
+        OsdPosition::Top => top + margins.0 * scale - shadow,
+        OsdPosition::Center => top + (bottom - top - height) / 2.0,
+        OsdPosition::Bottom => bottom - height - margins.1 * scale + shadow,
+    }
+}
+
+/// The share of the opacity left `elapsed` into the fade out, `None` once
+/// it is over.
+pub fn fade_out(elapsed: Duration) -> Option<f32> {
+    (elapsed < FADE).then(|| 1.0 - elapsed.as_secs_f32() / FADE.as_secs_f32())
+}
+
+/// A replay of the display shown for `hold`: it holds, fades out, stays
+/// hidden a moment and fades back in. Gives the share of the opacity
+/// `elapsed` into it and how long that share stays the same, zero during a
+/// fade; `None` once it is over.
+pub fn replay(elapsed: Duration, hold: Duration) -> Option<(f32, Duration)> {
+    let Some(t) = elapsed.checked_sub(hold) else {
+        return Some((1.0, hold - elapsed));
+    };
+    if let Some(share) = fade_out(t) {
+        return Some((share, Duration::ZERO));
+    }
+    let t = t - FADE;
+    let Some(t) = t.checked_sub(REPLAY_HIDDEN) else {
+        return Some((0.0, REPLAY_HIDDEN - t));
+    };
+    fade_out(t).map(|share| (1.0 - share, Duration::ZERO))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,6 +538,35 @@ mod tests {
 
     fn no_fonts() -> Fonts {
         Fonts::from_candidates(&[], &[])
+    }
+
+    #[test]
+    fn image_top_keeps_the_panel_off_the_edges() {
+        let height = 100.0;
+        let top = image_top(OsdPosition::Top, 0.0, 1000.0, height, (48.0, 72.0), 2.0);
+        assert_eq!(top, 96.0 - 24.0);
+        let top = image_top(OsdPosition::Bottom, 0.0, 1000.0, height, (48.0, 72.0), 2.0);
+        assert_eq!(top + height, 1000.0 - 144.0 + 24.0);
+        let top = image_top(OsdPosition::Center, 100.0, 500.0, height, (48.0, 72.0), 2.0);
+        assert_eq!(top, 250.0);
+    }
+
+    #[test]
+    fn fade_out_ends_after_fade() {
+        assert_eq!(fade_out(Duration::ZERO), Some(1.0));
+        assert_eq!(fade_out(FADE / 2), Some(0.5));
+        assert_eq!(fade_out(FADE), None);
+    }
+
+    #[test]
+    fn replay_holds_fades_hides_and_comes_back() {
+        let hold = Duration::from_millis(1000);
+        let ms = Duration::from_millis;
+        assert_eq!(replay(ms(400), hold), Some((1.0, ms(600))));
+        assert_eq!(replay(ms(1150), hold), Some((0.5, Duration::ZERO)));
+        assert_eq!(replay(ms(1400), hold), Some((0.0, ms(300))));
+        assert_eq!(replay(ms(1850), hold), Some((0.5, Duration::ZERO)));
+        assert_eq!(replay(ms(2000), hold), None);
     }
 
     fn volume(level: f32, muted: bool) -> Content {
