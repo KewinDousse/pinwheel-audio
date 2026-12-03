@@ -142,6 +142,16 @@ mod tests {
     fn ambiguous_name_is_not_guessed() {
         let devices = [device("b", "Casque", true), device("c", "Casque", true)];
         assert_eq!(resolve("a", "Casque", &devices), Resolution::Unavailable(None));
+
+        let devices = [
+            device("a", "Casque", false),
+            device("b", "Casque", true),
+            device("c", "Casque", true),
+        ];
+        assert_eq!(
+            resolve("a", "Casque", &devices),
+            Resolution::Unavailable(Some(&devices[0]))
+        );
     }
 
     #[test]
