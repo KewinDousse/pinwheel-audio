@@ -8,7 +8,7 @@
 use crate::audio::Audio;
 use crate::ipc::{self, InstanceLock, WM_PREVIEW_OSD, WM_RELOAD, wide};
 use crate::keys::{self, Capture, Captured};
-use crate::settings_theme::{self as theme, Icon, Palette, Themes};
+use crate::settings_theme::{self as theme, Icon, Leading, Palette, Themes};
 use crate::startup::{self, StartupState};
 use crate::{icon, language, paths, shell, window_place};
 use eframe::egui::{self, Margin, RichText};
@@ -110,7 +110,7 @@ fn window_icon() -> Option<egui::IconData> {
 /// The smallest image of the icon that stays sharp as a header icon at
 /// `pixels_per_point`.
 fn logo_texture(ctx: &egui::Context, pixels_per_point: f32) -> Option<egui::TextureHandle> {
-    let wanted = (20.0 * pixels_per_point).ceil() as u32;
+    let wanted = (theme::ICON_SIZE * pixels_per_point).ceil() as u32;
     let mut images = icon::images();
     images.sort_by_key(tiny_skia::Pixmap::width);
     let pixmap = images.iter().find(|p| p.width() >= wanted).or(images.last())?;
@@ -398,8 +398,8 @@ impl SettingsApp {
         for index in 0..self.settings.outputs.len() {
             let duplicate_of = duplicate_hotkey(&self.settings.outputs, index).map(|o| o.name.clone());
             let refused = self.status.hotkey_errors.contains_key(&self.settings.outputs[index].id);
-            let state = device_state(&self.settings.outputs[index], &self.devices, self.default_id.as_deref());
-            let icon = output_icon(output_kind(&self.settings.outputs[index], &self.devices));
+            let (state, kind) = device_state(&self.settings.outputs[index], &self.devices, self.default_id.as_deref());
+            let icon = output_icon(kind);
             let output = &mut self.settings.outputs[index];
             let open = self.open.as_ref() == Some(&Fold::Output(output.id.clone()));
             let captured = capturing
@@ -412,17 +412,18 @@ impl SettingsApp {
                         ui,
                         palette,
                         open || captured.is_some(),
-                        &output.name,
-                        theme::HEADER_TWO_LINES,
-                        |ui| {
-                            let color = if state.is_default() {
-                                palette.accent
+                        theme::Header {
+                            name: &output.name,
+                            height: theme::HEADER_TWO_LINES,
+                            leading: if state.is_default() {
+                                Leading::Badged(icon)
                             } else if state.connected() {
-                                palette.text
+                                Leading::Icon(icon, palette.text)
                             } else {
-                                palette.secondary
-                            };
-                            theme::header_icon(ui, palette, icon, color, state.is_default());
+                                Leading::Icon(icon, palette.secondary)
+                            },
+                        },
+                        |ui| {
                             ui.vertical(|ui| {
                                 let name = RichText::new(&output.name);
                                 ui.label(if state.connected() {
@@ -528,10 +529,12 @@ impl SettingsApp {
                     ui,
                     palette,
                     open,
-                    t.add_output,
-                    theme::HEADER_ONE_LINE,
+                    theme::Header {
+                        name: t.add_output,
+                        height: theme::HEADER_ONE_LINE,
+                        leading: Leading::Icon(Icon::Add, palette.accent),
+                    },
                     |ui| {
-                        theme::header_icon(ui, palette, Icon::Add, palette.accent, false);
                         ui.label(RichText::new(t.add_output).color(palette.accent));
                     },
                     |_| {},
@@ -588,10 +591,12 @@ impl SettingsApp {
                     ui,
                     palette,
                     open || captured.is_some(),
-                    t.next_output_heading,
-                    theme::HEADER_ONE_LINE,
+                    theme::Header {
+                        name: t.next_output_heading,
+                        height: theme::HEADER_ONE_LINE,
+                        leading: Leading::Icon(Icon::Next, palette.text),
+                    },
                     |ui| {
-                        theme::header_icon(ui, palette, Icon::Next, palette.text, false);
                         ui.label(t.next_output_heading);
                     },
                     |ui| {
@@ -647,10 +652,12 @@ impl SettingsApp {
                     ui,
                     palette,
                     open,
-                    &format!("Win {}", t.wheel_heading),
-                    theme::HEADER_ONE_LINE,
+                    theme::Header {
+                        name: &format!("Win {}", t.wheel_heading),
+                        height: theme::HEADER_ONE_LINE,
+                        leading: Leading::Icon(Icon::Mouse, palette.text),
+                    },
                     |ui| {
-                        theme::header_icon(ui, palette, Icon::Mouse, palette.text, false);
                         ui.spacing_mut().item_spacing.x = 4.0;
                         theme::keycap(ui, palette, "Win");
                         ui.label(t.wheel_heading);
@@ -691,10 +698,12 @@ impl SettingsApp {
                     ui,
                     palette,
                     open,
-                    t.display_heading,
-                    theme::HEADER_ONE_LINE,
+                    theme::Header {
+                        name: t.display_heading,
+                        height: theme::HEADER_ONE_LINE,
+                        leading: Leading::Icon(Icon::Monitor, palette.text),
+                    },
                     |ui| {
-                        theme::header_icon(ui, palette, Icon::Monitor, palette.text, false);
                         ui.label(t.display_heading);
                     },
                     |ui| {
@@ -758,10 +767,12 @@ impl SettingsApp {
                     ui,
                     palette,
                     open,
-                    t.general_heading,
-                    theme::HEADER_ONE_LINE,
+                    theme::Header {
+                        name: t.general_heading,
+                        height: theme::HEADER_ONE_LINE,
+                        leading: Leading::Icon(Icon::Settings, palette.text),
+                    },
                     |ui| {
-                        theme::header_icon(ui, palette, Icon::Settings, palette.text, false);
                         ui.label(t.general_heading);
                     },
                     |_| {},
@@ -813,13 +824,14 @@ impl SettingsApp {
                     ui,
                     palette,
                     open,
-                    t.about_heading,
-                    theme::HEADER_TWO_LINES,
+                    theme::Header {
+                        name: t.about_heading,
+                        height: theme::HEADER_TWO_LINES,
+                        leading: logo
+                            .as_ref()
+                            .map_or(Leading::Icon(Icon::Info, palette.text), Leading::Image),
+                    },
                     |ui| {
-                        match &logo {
-                            Some(logo) => theme::header_image(ui, logo),
-                            None => theme::header_icon(ui, palette, Icon::Info, palette.text, false),
-                        }
                         ui.vertical(|ui| {
                             ui.label(t.about_heading);
                             let version = format!("{} {}", t.version, env!("CARGO_PKG_VERSION"));
@@ -953,24 +965,24 @@ impl DeviceState {
     }
 }
 
-fn device_state(output: &OutputBinding, devices: &[DeviceInfo], default_id: Option<&str>) -> DeviceState {
+/// The state of a saved output, and its kind, from its device even when unplugged.
+fn device_state(output: &OutputBinding, devices: &[DeviceInfo], default_id: Option<&str>) -> (DeviceState, OutputKind) {
     match resolve(&output.id, &output.name, devices) {
-        Resolution::Ready(device) | Resolution::Moved(device) => DeviceState::Connected {
-            default: default_id == Some(device.id.as_str()),
-        },
-        Resolution::Unavailable => DeviceState::Disconnected,
-        Resolution::Unknown => DeviceState::NotFound,
-    }
-}
-
-/// The kind of a saved output, from its device even when unplugged.
-fn output_kind(output: &OutputBinding, devices: &[DeviceInfo]) -> OutputKind {
-    match resolve(&output.id, &output.name, devices) {
-        Resolution::Ready(device) | Resolution::Moved(device) => device.kind,
-        Resolution::Unavailable | Resolution::Unknown => devices
-            .iter()
-            .find(|d| d.id == output.id)
-            .map_or(OutputKind::Speakers, |d| d.kind),
+        Resolution::Ready(device) | Resolution::Moved(device) => (
+            DeviceState::Connected {
+                default: default_id == Some(device.id.as_str()),
+            },
+            device.kind,
+        ),
+        Resolution::Unavailable => (
+            DeviceState::Disconnected,
+            devices
+                .iter()
+                .find(|d| d.id == output.id)
+                .map(|d| d.kind)
+                .unwrap_or_default(),
+        ),
+        Resolution::Unknown => (DeviceState::NotFound, OutputKind::default()),
     }
 }
 

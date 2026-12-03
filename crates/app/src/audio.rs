@@ -17,6 +17,7 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc, PropVariantToUInt32};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ};
+use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::core::{HRESULT, PCWSTR, PWSTR, Result};
 
 pub struct Audio {
@@ -114,8 +115,17 @@ fn endpoint_volume(device: &IMMDevice) -> Result<IAudioEndpointVolume> {
 fn describe(device: &IMMDevice) -> Result<DeviceInfo> {
     let id = device_id(device)?;
     let active = unsafe { device.GetState() }? == DEVICE_STATE_ACTIVE;
-    let name = friendly_name(device).unwrap_or_else(|_| id.clone());
-    let kind = form_factor(device).map_or(OutputKind::Speakers, OutputKind::from_form_factor);
+    // Without its properties, a device still shows, under its ID.
+    let store = unsafe { device.OpenPropertyStore(STGM_READ) }.ok();
+    let name = store
+        .as_ref()
+        .and_then(|s| friendly_name(s).ok())
+        .unwrap_or_else(|| id.clone());
+    let kind = store
+        .as_ref()
+        .and_then(|s| form_factor(s).ok())
+        .map(OutputKind::from_form_factor)
+        .unwrap_or_default();
     Ok(DeviceInfo { id, name, active, kind })
 }
 
@@ -124,16 +134,14 @@ fn device_id(device: &IMMDevice) -> Result<String> {
     take_string(raw)
 }
 
-fn friendly_name(device: &IMMDevice) -> Result<String> {
-    let store = unsafe { device.OpenPropertyStore(STGM_READ) }?;
+fn friendly_name(store: &IPropertyStore) -> Result<String> {
     let mut value = unsafe { store.GetValue(&PKEY_Device_FriendlyName) }?;
     let text = unsafe { PropVariantToStringAlloc(&value) }.and_then(take_string);
     let _ = unsafe { PropVariantClear(&mut value) };
     text
 }
 
-fn form_factor(device: &IMMDevice) -> Result<u32> {
-    let store = unsafe { device.OpenPropertyStore(STGM_READ) }?;
+fn form_factor(store: &IPropertyStore) -> Result<u32> {
     let mut value = unsafe { store.GetValue(&PKEY_AudioEndpoint_FormFactor) }?;
     let number = unsafe { PropVariantToUInt32(&value) };
     let _ = unsafe { PropVariantClear(&mut value) };
