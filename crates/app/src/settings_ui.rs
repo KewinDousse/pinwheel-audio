@@ -268,10 +268,6 @@ impl SettingsApp {
         }
         if let Some(audio) = &self.audio {
             self.default_id = audio.default_output_id().ok();
-            // Only the open display card shows it.
-            self.volume = (self.open == Some(Fold::Display))
-                .then(|| audio.volume().ok())
-                .flatten();
             match audio.outputs() {
                 Ok(devices) => self.devices = devices,
                 Err(e) => {
@@ -280,6 +276,7 @@ impl SettingsApp {
                 }
             }
         }
+        self.read_volume();
         self.save_place();
         self.status = status::load(&paths::status_file());
         self.startup = startup::state();
@@ -337,10 +334,17 @@ impl SettingsApp {
         } else {
             Some(fold)
         };
-        if self.open == Some(Fold::Display) {
-            // The volume is read only while the card is open: read it now.
-            self.last_refresh = None;
-        }
+        self.read_volume();
+    }
+
+    /// Only the open display card shows the volume.
+    fn read_volume(&mut self) {
+        let open = self.open == Some(Fold::Display);
+        self.volume = self
+            .audio
+            .as_ref()
+            .filter(|_| open)
+            .and_then(|audio| audio.volume().ok());
     }
 
     fn banners(&mut self, ui: &mut egui::Ui) {

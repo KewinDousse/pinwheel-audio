@@ -12,7 +12,9 @@ use pinwheel_core::settings::{OsdSettings, OsdStyle};
 use pinwheel_core::volume::VolumeState;
 use std::time::{Duration, Instant};
 
-const HEIGHT: f32 = 200.0;
+/// Tall enough for the three positions to stand apart with the tallest
+/// panel, the big number's.
+const HEIGHT: f32 = 280.0;
 const RADIUS: u8 = 4;
 /// Distance from the top or bottom of the strip to the panel.
 const EDGE_MARGIN: f32 = 20.0;
