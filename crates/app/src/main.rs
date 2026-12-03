@@ -33,6 +33,8 @@ mod logging;
 #[cfg(windows)]
 mod osd;
 #[cfg(windows)]
+mod osd_preview;
+#[cfg(windows)]
 mod paths;
 #[cfg(windows)]
 mod settings_theme;

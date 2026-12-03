@@ -31,7 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-const FADE: Duration = Duration::from_millis(300);
+pub const FADE: Duration = Duration::from_millis(300);
 const FADE_TICK_MS: u32 = 15;
 
 pub const TIMER_HOLD: usize = 10;
@@ -241,7 +241,7 @@ fn full_screen_app_running() -> bool {
         .is_ok_and(|state| [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state))
 }
 
-fn system_fonts() -> Fonts {
+pub fn system_fonts() -> Fonts {
     let dir = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into())).join("Fonts");
     let paths = |names: &[&str]| names.iter().map(|name| dir.join(name)).collect::<Vec<_>>();
     Fonts::from_candidates(

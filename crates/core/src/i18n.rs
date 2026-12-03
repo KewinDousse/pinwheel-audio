@@ -115,7 +115,6 @@ pub struct Texts {
     pub seconds: fn(tenths: u32) -> String,
     pub opacity: &'static str,
     pub hide_in_fullscreen: &'static str,
-    pub try_display: &'static str,
 
     pub general_heading: &'static str,
     pub startup_checkbox: &'static str,
@@ -214,7 +213,6 @@ pub const ENGLISH: Texts = Texts {
     seconds: |tenths| format!("{}.{} s", tenths / 10, tenths % 10),
     opacity: "Opacity",
     hide_in_fullscreen: "Hide over full-screen apps and games",
-    try_display: "Try the display",
 
     general_heading: "General",
     startup_checkbox: "Start Pinwheel when I sign in",
@@ -313,7 +311,6 @@ pub const FRENCH: Texts = Texts {
     seconds: |tenths| format!("{},{} s", tenths / 10, tenths % 10),
     opacity: "Opacité",
     hide_in_fullscreen: "Masquer sur les applications et jeux en plein écran",
-    try_display: "Essayer l'affichage",
 
     general_heading: "Général",
     startup_checkbox: "Lancer Pinwheel à l'ouverture de session",
