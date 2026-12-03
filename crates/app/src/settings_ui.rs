@@ -974,14 +974,7 @@ fn device_state(output: &OutputBinding, devices: &[DeviceInfo], default_id: Opti
             },
             device.kind,
         ),
-        Resolution::Unavailable => (
-            DeviceState::Disconnected,
-            devices
-                .iter()
-                .find(|d| d.id == output.id)
-                .map(|d| d.kind)
-                .unwrap_or_default(),
-        ),
+        Resolution::Unavailable(known) => (DeviceState::Disconnected, known.map(|d| d.kind).unwrap_or_default()),
         Resolution::Unknown => (DeviceState::NotFound, OutputKind::default()),
     }
 }
