@@ -104,7 +104,8 @@ function ClickOn($name) {
   $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
   Write-Host "      click '$name' at $x,$y"
   [U]::Click($x, $y)
-  Start-Sleep -Milliseconds 700
+  # Long enough for an opened card to finish scrolling into view.
+  Start-Sleep -Milliseconds 1500
   $true
 }
 function ClickAway($when) {
