@@ -11,6 +11,32 @@ pub struct DeviceInfo {
     pub name: String,
     /// Plugged in and enabled.
     pub active: bool,
+    /// What kind of device plays the sound.
+    pub kind: OutputKind,
+}
+
+/// The kind of device behind an output, which picks its icon.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OutputKind {
+    #[default]
+    Speakers,
+    Headphones,
+    Headset,
+    /// A screen or TV over HDMI or DisplayPort.
+    Display,
+}
+
+impl OutputKind {
+    /// From the endpoint's `EndpointFormFactor` value. Line outs, S/PDIF
+    /// and unknown form factors count as speakers.
+    pub fn from_form_factor(value: u32) -> Self {
+        match value {
+            3 => Self::Headphones,
+            5 | 6 => Self::Headset,
+            9 => Self::Display,
+            _ => Self::Speakers,
+        }
+    }
 }
 
 /// Where a saved output stands among the current devices.
@@ -22,8 +48,9 @@ pub enum Resolution<'a> {
     /// saved name. Windows gives an endpoint a new ID after a driver update
     /// or a new Bluetooth pairing, so this is treated as the same output.
     Moved(&'a DeviceInfo),
-    /// Known but unplugged or disabled, or several active outputs share its name.
-    Unavailable,
+    /// Known but unplugged or disabled, or several active outputs share its
+    /// name. The device with the saved ID, when Windows still lists it.
+    Unavailable(Option<&'a DeviceInfo>),
     /// Windows no longer knows this output.
     Unknown,
 }
@@ -38,8 +65,8 @@ pub fn resolve<'a>(id: &str, name: &str, devices: &'a [DeviceInfo]) -> Resolutio
     let mut same_name = devices.iter().filter(|d| d.active && d.id != id && d.name == name);
     match (same_name.next(), same_name.next()) {
         (Some(device), None) => Resolution::Moved(device),
-        (Some(_), Some(_)) => Resolution::Unavailable,
-        (None, _) if by_id.is_some() => Resolution::Unavailable,
+        (Some(_), Some(_)) => Resolution::Unavailable(by_id),
+        (None, _) if by_id.is_some() => Resolution::Unavailable(by_id),
         (None, _) => Resolution::Unknown,
     }
 }
@@ -57,7 +84,7 @@ pub fn next_output(outputs: &[OutputBinding], devices: &[DeviceInfo], default_id
     let device = |output: &OutputBinding| match resolve(&output.id, &output.name, devices) {
         Resolution::Ready(device) => Some(device.id.as_str()),
         Resolution::Moved(device) if !outputs.iter().any(|o| o.id == device.id) => Some(device.id.as_str()),
-        Resolution::Moved(_) | Resolution::Unavailable | Resolution::Unknown => None,
+        Resolution::Moved(_) | Resolution::Unavailable(_) | Resolution::Unknown => None,
     };
     let is_default = |output: &OutputBinding| device(output).is_some_and(|id| Some(id) == default_id);
     let current = outputs.iter().position(is_default);
@@ -77,7 +104,19 @@ mod tests {
             id: id.into(),
             name: name.into(),
             active,
+            kind: OutputKind::Speakers,
         }
+    }
+
+    #[test]
+    fn form_factor_picks_the_kind() {
+        assert_eq!(OutputKind::from_form_factor(1), OutputKind::Speakers);
+        assert_eq!(OutputKind::from_form_factor(3), OutputKind::Headphones);
+        assert_eq!(OutputKind::from_form_factor(5), OutputKind::Headset);
+        assert_eq!(OutputKind::from_form_factor(6), OutputKind::Headset);
+        assert_eq!(OutputKind::from_form_factor(9), OutputKind::Display);
+        assert_eq!(OutputKind::from_form_factor(8), OutputKind::Speakers);
+        assert_eq!(OutputKind::from_form_factor(10), OutputKind::Speakers);
     }
 
     #[test]
@@ -102,13 +141,26 @@ mod tests {
     #[test]
     fn ambiguous_name_is_not_guessed() {
         let devices = [device("b", "Casque", true), device("c", "Casque", true)];
-        assert_eq!(resolve("a", "Casque", &devices), Resolution::Unavailable);
+        assert_eq!(resolve("a", "Casque", &devices), Resolution::Unavailable(None));
+
+        let devices = [
+            device("a", "Casque", false),
+            device("b", "Casque", true),
+            device("c", "Casque", true),
+        ];
+        assert_eq!(
+            resolve("a", "Casque", &devices),
+            Resolution::Unavailable(Some(&devices[0]))
+        );
     }
 
     #[test]
     fn unplugged_device_is_unavailable() {
         let devices = [device("a", "Casque", false), device("b", "Haut-parleurs", true)];
-        assert_eq!(resolve("a", "Casque", &devices), Resolution::Unavailable);
+        assert_eq!(
+            resolve("a", "Casque", &devices),
+            Resolution::Unavailable(Some(&devices[0]))
+        );
     }
 
     #[test]

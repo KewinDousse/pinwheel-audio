@@ -13,6 +13,9 @@ use std::sync::Arc;
 
 /// Family of titles and output names.
 const SEMIBOLD: &str = "semibold";
+/// Family of the Windows icon font.
+const ICONS: &str = "icons";
+pub const ICON_SIZE: f32 = 20.0;
 const CARD_RADIUS: u8 = 6;
 const CONTROL_RADIUS: u8 = 4;
 /// Height of a [`fold_header`] holding one line, keycaps included.
@@ -158,8 +161,8 @@ impl Themes {
     }
 }
 
-/// Segoe UI Variable on Windows 11, Segoe UI before it; egui's own fonts
-/// stay as fallbacks.
+/// Segoe UI Variable on Windows 11, Segoe UI before it, and the icon font
+/// of each; egui's own fonts stay as fallbacks.
 fn fonts() -> FontDefinitions {
     let dir = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into())).join("Fonts");
     let read = |name: &str| std::fs::read(dir.join(name)).ok();
@@ -194,12 +197,75 @@ fn fonts() -> FontDefinitions {
     if semibold_chain == fallbacks {
         semibold_chain = regular_chain.clone();
     }
+    let icons = read("SegoeIcons.ttf").or_else(|| read("segmdl2.ttf"));
+    let icons_chain = family("segoe-icons", icons.map(FontData::from_owned));
     fonts.families.insert(FontFamily::Proportional, regular_chain);
     fonts.families.insert(FontFamily::Name(SEMIBOLD.into()), semibold_chain);
+    fonts.families.insert(FontFamily::Name(ICONS.into()), icons_chain);
     fonts
 }
 
-/// The window's one heading, above the outputs.
+/// A glyph of Segoe Fluent Icons, at the same code point in Segoe MDL2
+/// Assets on Windows 10.
+#[derive(Clone, Copy)]
+pub enum Icon {
+    Add = 0xECC8,
+    Next = 0xE893,
+    Mouse = 0xE962,
+    Monitor = 0xE7F4,
+    Settings = 0xE713,
+    Speakers = 0xE767,
+    Headphones = 0xE7F6,
+    Headset = 0xE95B,
+    /// A screen with a speaker, for a TV or a monitor playing the sound.
+    Display = 0xE7F3,
+    CheckBadge = 0xEC61,
+    Info = 0xE946,
+}
+
+impl Icon {
+    fn glyph(self) -> char {
+        char::from_u32(self as u32).unwrap_or(' ')
+    }
+}
+
+/// What a [`fold_header`] shows at the left of its title.
+pub enum Leading<'a> {
+    Icon(Icon, Color32),
+    /// In the accent colour, with a check at its bottom right corner.
+    Badged(Icon),
+    Image(&'a egui::TextureHandle),
+}
+
+impl Leading<'_> {
+    /// `background` is the header's fill, which the badge's ring takes.
+    fn show(&self, ui: &mut egui::Ui, palette: &Palette, background: Color32) {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ICON_SIZE, ICON_SIZE), egui::Sense::hover());
+        // With the item spacing, 16 px between the icon and the title.
+        ui.add_space(16.0 - ui.spacing().item_spacing.x);
+        let painter = ui.painter();
+        let glyph = |icon: Icon, size: f32, center: egui::Pos2, color: Color32| {
+            let font = FontId::new(size, FontFamily::Name(ICONS.into()));
+            painter.text(center, egui::Align2::CENTER_CENTER, icon.glyph(), font, color);
+        };
+        match *self {
+            Self::Icon(icon, color) => glyph(icon, ICON_SIZE, rect.center(), color),
+            Self::Badged(icon) => {
+                glyph(icon, ICON_SIZE, rect.center(), palette.accent);
+                let center = rect.right_bottom() - egui::vec2(1.0, 2.0);
+                // A ring in the header's colour sets the badge apart from the icon.
+                painter.circle_filled(center, 7.0, background);
+                glyph(Icon::CheckBadge, 12.0, center, palette.accent);
+            }
+            Self::Image(texture) => {
+                let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                painter.image(texture.id(), rect, uv, Color32::WHITE);
+            }
+        }
+    }
+}
+
+/// The title above a group of cards.
 pub fn heading(ui: &mut egui::Ui, title: &str) {
     ui.add_space(12.0);
     ui.label(RichText::new(title).text_style(TextStyle::Heading));
@@ -248,12 +314,19 @@ pub fn fold_card<R>(ui: &mut egui::Ui, palette: &Palette, reveal: bool, add: imp
     card.inner
 }
 
-/// The always visible line of a [`fold_card`]: `title` on the left, laid out
-/// left to right and centred (wrap two lines in `ui.vertical`), `controls`
-/// then a chevron on the right, laid out right to left. A click outside the
-/// controls returns `true`, to open or close it. `name` is what screen
-/// readers announce for it, `height` one of [`HEADER_ONE_LINE`] and
-/// [`HEADER_TWO_LINES`].
+/// The fixed parts of a [`fold_header`].
+pub struct Header<'a> {
+    /// What screen readers announce for it.
+    pub name: &'a str,
+    /// [`HEADER_ONE_LINE`] or [`HEADER_TWO_LINES`].
+    pub height: f32,
+    pub leading: Leading<'a>,
+}
+
+/// The always visible line of a [`fold_card`]: the header's `leading` then
+/// `title` on the left, laid out left to right and centred (wrap two lines in
+/// `ui.vertical`), `controls` then a chevron on the right, laid out right to
+/// left. A click outside the controls returns `true`, to open or close it.
 ///
 /// The line has a fixed height so that its click area is known before its
 /// content is laid out: allocated first, it stays under the controls, and it
@@ -262,15 +335,16 @@ pub fn fold_header<R>(
     ui: &mut egui::Ui,
     palette: &Palette,
     open: bool,
-    name: &str,
-    height: f32,
+    header: Header,
     title: impl FnOnce(&mut egui::Ui),
     controls: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (bool, R) {
+    let Header { name, height, leading } = header;
     let size = egui::vec2(ui.available_width(), height);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, ui.is_enabled(), name));
-    if response.hovered() && ui.is_enabled() {
+    let hovered = response.hovered() && ui.is_enabled();
+    if hovered {
         let bottom = if open { 0 } else { CARD_RADIUS };
         let radius = CornerRadius {
             nw: CARD_RADIUS,
@@ -292,10 +366,17 @@ pub fn fold_header<R>(
         .height(inner.height())
         .shrink_left()
         .truncate()
-        .show(&mut content, title, |ui| {
-            chevron(ui, palette, open);
-            controls(ui)
-        })
+        .show(
+            &mut content,
+            |ui| {
+                leading.show(ui, palette, if hovered { palette.card_hover } else { palette.card });
+                title(ui);
+            },
+            |ui| {
+                chevron(ui, palette, open);
+                controls(ui)
+            },
+        )
         .1;
     (response.clicked(), controls)
 }

@@ -88,6 +88,8 @@ pub struct Texts {
     pub shortcut_takes_over_key: &'static str,
     pub shift: &'static str,
 
+    /// Above the wheel and on-screen display cards.
+    pub volume_section: &'static str,
     /// Follows a drawn Win key: "+ scroll changes the volume".
     pub wheel_heading: &'static str,
     pub volume_step: &'static str,
@@ -117,6 +119,8 @@ pub struct Texts {
     pub hide_in_fullscreen: &'static str,
     pub try_display: &'static str,
 
+    /// Above the general and about cards.
+    pub app_section: &'static str,
     pub general_heading: &'static str,
     pub startup_checkbox: &'static str,
     pub startup_failed: fn(error: &str) -> String,
@@ -188,6 +192,7 @@ pub const ENGLISH: Texts = Texts {
     shortcut_takes_over_key: "Without Ctrl, Alt or Win, this key will only switch outputs, in every app.",
     shift: "Shift",
 
+    volume_section: "Volume",
     wheel_heading: "+ scroll changes the volume",
     volume_step: "Step per notch",
     fine_step: "Win + Shift + scroll: 1% steps",
@@ -216,6 +221,7 @@ pub const ENGLISH: Texts = Texts {
     hide_in_fullscreen: "Hide over full-screen apps and games",
     try_display: "Try the display",
 
+    app_section: "App",
     general_heading: "General",
     startup_checkbox: "Start Pinwheel when I sign in",
     startup_failed: |error| format!("Could not change the startup entry: {error}"),
@@ -287,6 +293,7 @@ pub const FRENCH: Texts = Texts {
     shortcut_takes_over_key: "Sans Ctrl, Alt ni Win, cette touche ne servira plus qu'à changer de sortie, dans toutes les applications.",
     shift: "Maj",
 
+    volume_section: "Volume",
     wheel_heading: "+ molette règle le volume",
     volume_step: "Pas par cran",
     fine_step: "Win + Maj + molette : pas de 1 %",
@@ -315,6 +322,7 @@ pub const FRENCH: Texts = Texts {
     hide_in_fullscreen: "Masquer sur les applications et jeux en plein écran",
     try_display: "Essayer l'affichage",
 
+    app_section: "Application",
     general_heading: "Général",
     startup_checkbox: "Lancer Pinwheel à l'ouverture de session",
     startup_failed: |error| format!("Modification du démarrage impossible : {error}"),
