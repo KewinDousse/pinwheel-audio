@@ -12,8 +12,8 @@ use crate::audio::Audio;
 use crate::hook::{self, HookThread, Notches};
 use crate::hotkeys::{Hotkeys, Slot};
 use crate::ipc::{
-    self, InstanceLock, WM_CAPTURE_BEGIN, WM_CAPTURE_END, WM_OPEN_SETTINGS, WM_PREVIEW_OSD, WM_RELOAD, WM_TOGGLE_MUTE,
-    WM_TRAY, WM_UPDATE_CHECKED, WM_VOLUME_NOTCHES,
+    self, InstanceLock, WM_CAPTURE_BEGIN, WM_CAPTURE_END, WM_OPEN_SETTINGS, WM_RELOAD, WM_TOGGLE_MUTE, WM_TRAY,
+    WM_UPDATE_CHECKED, WM_VOLUME_NOTCHES,
 };
 use crate::osd::Osd;
 use crate::tray::{self, MenuCommand, Tray};
@@ -457,13 +457,6 @@ impl App {
             hook.reinstall();
         }
     }
-
-    /// The settings window saves, and so sends `WM_RELOAD`, before asking.
-    fn preview(&mut self) {
-        if let Some(volume) = self.with_audio(Audio::volume) {
-            self.show(&Content::Volume(volume));
-        }
-    }
 }
 
 /// Runs `action` on the app unless it is already borrowed further up the
@@ -527,7 +520,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         WM_UPDATE_CHECKED => with_app(App::on_update_checked),
         WM_OPEN_SETTINGS => open_settings(),
         WM_RELOAD => with_app(App::reload),
-        WM_PREVIEW_OSD => with_app(App::preview),
         WM_CAPTURE_BEGIN => with_app(App::suspend_hotkeys),
         WM_CAPTURE_END => with_app(App::resume_hotkeys),
         WM_TIMER => with_app(|app| app.on_timer(wparam.0)),

@@ -11,7 +11,7 @@ The settings window is a process of its own: the UI toolkit (egui, wgpu) is only
 
 Communication:
 
-- Settings → background: messages posted to the hidden window of class `Pinwheel.Main` (`crates/app/src/ipc.rs`). `WM_RELOAD` after each save, `WM_PREVIEW_OSD` for the preview.
+- Settings → background: messages posted to the hidden window of class `Pinwheel.Main` (`crates/app/src/ipc.rs`). `WM_RELOAD` after each save.
 - Background → settings: `status.json` (refused shortcuts, newer release), and `settings.json` when an output got a new ID. The window reads both again every second.
 
 ## Background process
@@ -136,9 +136,13 @@ Texts come from `crates/core/src/i18n.rs`, in the language of the settings or el
 
 The "On-screen display" card sets how it shows (`OsdSettings`):
 
-- **Show**: off, nothing shows, not even a notice such as a disconnected output or "Pinwheel started". "Try the display" is then disabled.
+- **Show**: off, nothing shows, not even a notice such as a disconnected output or "Pinwheel started". The preview is then dimmed.
 - **Screen**: the one under the mouse pointer, or the main screen (`MonitorFromPoint` at the origin).
 - **Duration**: from 0.5 to 5 s before the 300 ms fade. **Opacity**: from 20 to 100%, the alpha the window starts its fade from.
 - **Full screen**: when "Hide over full-screen apps and games" is on, nothing shows while `SHQueryUserNotificationState` reports a full-screen app, a Direct3D game or presentation mode. It is the state Windows gives apps that want to stay quiet, and covers a browser video in full screen.
 
 Values out of range in a hand-edited file are brought back within it when the file is read.
+
+## Display preview
+
+The open "On-screen display" card starts with a preview (`crates/app/src/osd_preview.rs`): a strip on a dark blue backdrop, with the panel drawn by the same `osd::render` as the display, at the window's scale, in the dark palette's accent colour. It shows the volume of the default output, read every second while the card is open, or 40% when it cannot be read. The style, the position and the opacity apply at once; the strip is smaller than a screen, so the position only shows the side the panel goes to. Changing the duration plays the hold, the fade, then brings the panel back. The screen setting has no preview.

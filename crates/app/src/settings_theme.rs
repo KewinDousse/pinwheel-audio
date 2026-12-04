@@ -129,6 +129,12 @@ impl Themes {
         }
     }
 
+    /// The on-screen display's gauge colour, which is the dark palette's.
+    pub fn display_accent(&self) -> Rgb {
+        let c = self.dark.accent;
+        [c.r(), c.g(), c.b()]
+    }
+
     pub fn install(&self, ctx: &egui::Context) {
         ctx.set_fonts(fonts());
         ctx.set_visuals_of(Theme::Dark, self.dark.visuals(true));

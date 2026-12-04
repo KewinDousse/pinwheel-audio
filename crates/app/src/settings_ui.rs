@@ -6,8 +6,9 @@
 //! the background process rebinds a moved output.
 
 use crate::audio::Audio;
-use crate::ipc::{self, InstanceLock, WM_PREVIEW_OSD, WM_RELOAD, wide};
+use crate::ipc::{self, InstanceLock, WM_RELOAD, wide};
 use crate::keys::{self, Capture, Captured};
+use crate::osd_preview::Preview;
 use crate::settings_theme::{self as theme, Icon, Leading, Palette, Themes};
 use crate::startup::{self, StartupState};
 use crate::{icon, language, paths, shell, window_place};
@@ -20,7 +21,7 @@ use pinwheel_core::settings::{
     next_output_duplicate,
 };
 use pinwheel_core::status::{self, Status};
-use pinwheel_core::volume::STEP_RANGE;
+use pinwheel_core::volume::{STEP_RANGE, VolumeState};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 use windows::Win32::Foundation::{FILETIME, HWND, RECT};
@@ -136,6 +137,8 @@ struct SettingsApp {
     capture: Option<ActiveCapture>,
     /// ID of the Windows default output.
     default_id: Option<String>,
+    /// Of the default output, for the display's preview.
+    volume: Option<VolumeState>,
     open: Option<Fold>,
     /// The card opened by the pass before: its rows are drawn now, so it
     /// can be scrolled into view.
@@ -149,6 +152,8 @@ struct SettingsApp {
     /// The time the window took to show is logged once.
     shown_logged: bool,
     themes: Themes,
+    /// Built when the display card first opens.
+    preview: Option<Preview>,
     /// The logo of the About card, with the scale it was picked for.
     logo: Option<(f32, egui::TextureHandle)>,
 }
@@ -199,6 +204,7 @@ impl SettingsApp {
             error,
             capture: None,
             default_id: None,
+            volume: None,
             open: None,
             reveal: false,
             title_lang: lang,
@@ -206,6 +212,7 @@ impl SettingsApp {
             place: None,
             shown_logged: false,
             themes: Themes::new(),
+            preview: None,
             logo: None,
         }
     }
@@ -293,6 +300,7 @@ impl SettingsApp {
                 }
             }
         }
+        self.read_volume();
         self.save_place();
         self.status = status::load(&paths::status_file());
         self.startup = startup::state();
@@ -350,6 +358,17 @@ impl SettingsApp {
         } else {
             Some(fold)
         };
+        self.read_volume();
+    }
+
+    /// Only the open display card shows the volume.
+    fn read_volume(&mut self) {
+        let open = self.open == Some(Fold::Display);
+        self.volume = self
+            .audio
+            .as_ref()
+            .filter(|_| open)
+            .and_then(|audio| audio.volume().ok());
     }
 
     fn banners(&mut self, ui: &mut egui::Ui) {
@@ -689,7 +708,7 @@ impl SettingsApp {
         let (lang, t) = (self.lang(), self.texts());
         let palette = self.themes.palette(ui);
         let open = self.open == Some(Fold::Display);
-        let main_running = self.main_running;
+        let volume = self.volume;
         let osd = &mut self.settings.osd;
         let mut toggled = false;
         ui.add_enabled_ui(self.capture.is_none(), |ui| {
@@ -706,16 +725,17 @@ impl SettingsApp {
                     |ui| {
                         ui.label(t.display_heading);
                     },
-                    |ui| {
-                        let can_try = main_running && osd.enabled;
-                        if open && ui.add_enabled(can_try, egui::Button::new(t.try_display)).clicked() {
-                            ipc::notify_main(WM_PREVIEW_OSD);
-                        }
-                    },
+                    |_| {},
                 );
                 if !open {
                     return;
                 }
+                let preview = self
+                    .preview
+                    .get_or_insert_with(|| Preview::new(self.themes.display_accent()));
+                ui.add_enabled_ui(osd.enabled, |ui| {
+                    theme::fold_body(ui, palette, |ui| preview.show(ui, osd, lang, volume));
+                });
                 theme::fold_row(ui, palette, t.display_enabled, None, |ui| {
                     switch(ui, palette, &mut osd.enabled, t.display_enabled, t);
                 });
@@ -734,7 +754,9 @@ impl SettingsApp {
                     theme::fold_row(ui, palette, t.duration, None, |ui| {
                         ui.label((t.seconds)(osd.duration_ms / 100));
                         let slider = egui::Slider::new(&mut osd.duration_ms, OSD_DURATION_MS).step_by(100.0);
-                        ui.add(slider.show_value(false));
+                        if ui.add(slider.show_value(false)).changed() {
+                            preview.replay();
+                        }
                     });
                     theme::fold_row(ui, palette, t.opacity, None, |ui| {
                         ui.label((t.percent)(i32::from(osd.opacity)));

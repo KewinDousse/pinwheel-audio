@@ -34,13 +34,15 @@ What the automated tests do not cover. The log (`%LOCALAPPDATA%\Pinwheel\logs\pi
 
 ## Display
 
-- [ ] Each style and each position, with the "Try the display" button.
+- [ ] Open the "On-screen display" card: its preview shows the panel at the current volume, sharp and the same size as on screen. Each style, position and opacity changes it at once. Change the volume with Win + wheel: the preview follows within a second.
+- [ ] Change "Shown for": the preview holds that long, fades out, then comes back.
+- [ ] Each style and each position, on screen with Win + wheel.
 - [ ] In the settings, drag the "Step per notch" slider ("Win + scroll" card) back and forth: the shortcuts keep working afterwards, and the log shows no burst of saves.
 - [ ] The display stays 1 s then fades out, and a new notch restarts the delay.
 - [ ] Duration at 0.5 s then at 5 s, opacity at 20%: the display follows, and fades out from its opacity.
 - [ ] Screen "Main screen", mouse on the other screen: the display shows on the main screen.
 - [ ] "Hide over full-screen apps and games" on: nothing shows over a browser video in full screen, a game, a PowerPoint slide show; it shows again once they are closed. Off: it shows over the video.
-- [ ] "Show the volume and the new output" off: neither Win + wheel nor a shortcut shows anything, and "Try the display" is disabled.
+- [ ] "Show the volume and the new output" off: neither Win + wheel nor a shortcut shows anything, and the preview is dimmed.
 - [ ] It does not take the focus: typing in the active window keeps working.
 - [ ] Two monitors with different scaling: it shows sharp and at the right size on the cursor's monitor.
 - [ ] Change the accent colour (Settings > Personalization > Colors): the next display's gauge takes it.
