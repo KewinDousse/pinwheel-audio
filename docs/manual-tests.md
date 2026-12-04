@@ -57,6 +57,7 @@ What the automated tests do not cover. The log (`%LOCALAPPDATA%\Pinwheel\logs\pi
 - [ ] In "About Pinwheel", "GitHub" and "Open an issue" open the repository and the new issue page in the browser.
 - [ ] The output Windows uses right now is marked "Default output"; switch with a shortcut and the mark follows within a second.
 - [ ] Make the window narrow: titles and controls do not overlap.
+- [ ] Each card has its icon, on Windows 11 and on Windows 10. Speakers, headphones, a headset and a screen over HDMI each show their own icon. The default output's icon is in the accent colour with a check, an unplugged one's is dimmed. "About Pinwheel" shows the logo, sharp at 100 % and 150 % scaling.
 
 ## Output shortcuts
 

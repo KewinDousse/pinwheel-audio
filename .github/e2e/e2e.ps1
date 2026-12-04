@@ -157,7 +157,7 @@ Check 'settings window opens' ([U]::FindWindow([NullString]::Value, $title) -ne 
 Shot 'closed'
 # What each card shows only when open. The runner has no audio device.
 $cards = [ordered]@{
-  '+  Add an output'            = 'No output connected.'
+  'Add an output'               = 'No output connected.'
   'Next output'                 = 'Switches to the next connected output of the list.'
   '+ scroll changes the volume' = 'Win + middle click: mute'
   'On-screen display'           = 'Hide over full-screen apps and games'

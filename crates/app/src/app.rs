@@ -295,7 +295,7 @@ impl App {
                 self.rebind(index, &device.id, &device.name);
                 device
             }
-            Resolution::Unavailable | Resolution::Unknown => {
+            Resolution::Unavailable(_) | Resolution::Unknown => {
                 self.show(&Content::Notice((self.texts().output_disconnected)(&binding.name)));
                 return;
             }
